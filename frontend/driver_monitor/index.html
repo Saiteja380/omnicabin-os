@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OmniCabin Driver Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        body { margin: 0; background: #000; color: #0f0; font-family: monospace; text-align: center; height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        video { width: 90%; max-width: 480px; border-radius: 20px; transform: scaleX(-1); border: 2px solid #333; }
+        #status { font-size: 2.2rem; font-weight: 900; margin-top: 15px; }
+    </style>
+</head>
+<body>
+    <video id="input_video" playsinline></video>
+    <h1 id="status">CONNECTING...</h1>
+    <div id="debug" style="color:#888">EAR: 0.0000</div>
+
+    <script>
+        // Update host to match your PC's active IP
+        const brokerHost = "192.168.1.7";
+        const brokerPort = 9001;
+
+        const client = new Paho.MQTT.Client(brokerHost, brokerPort, "node_b_" + Math.random().toString(16).slice(2, 6));
+        let earHistory = [];
+        let ready = false;
+
+        client.connect({ 
+            onSuccess: () => { 
+                ready = true; 
+                document.getElementById('status').innerText = "🟢 READY"; 
+                document.getElementById('status').style.color = "#0f0";
+            },
+            onFailure: (err) => {
+                document.getElementById('status').innerText = "❌ MQTT ERROR";
+                document.getElementById('status').style.color = "#f00";
+                console.error("MQTT Connection Failed:", err);
+            }
+        });
+
+        function onResults(res) {
+            if (res.multiFaceLandmarks && res.multiFaceLandmarks.length > 0) {
+                const ear = Math.abs(res.multiFaceLandmarks[0][159].y - res.multiFaceLandmarks[0][145].y);
+                earHistory.push(ear);
+                if (earHistory.length > 10) earHistory.shift();
+                const avgEar = earHistory.reduce((a,b) => a + b) / earHistory.length;
+
+                const isDrowsy = avgEar < 0.015;
+                document.getElementById('status').innerText = isDrowsy ? "🚨 DROWSY" : "🟢 OK";
+                document.getElementById('status').style.color = isDrowsy ? "#f00" : "#0f0";
+                document.getElementById('debug').innerText = "EAR: " + ear.toFixed(4);
+
+                if (ready) {
+                    const payload = JSON.stringify({
+                        drowsy: isDrowsy,
+                        eye_gap: parseFloat(ear.toFixed(4))
+                    });
+                    const message = new Paho.MQTT.Message(payload);
+                    message.destinationName = "omnicabin/telemetry/facemesh";
+                    client.send(message);
+                }
+            }
+        }
+
+        const faceMesh = new FaceMesh({locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`});
+        faceMesh.setOptions({refineLandmarks: true});
+        faceMesh.onResults(onResults);
+        
+        const camera = new Camera(document.getElementById('input_video'), {
+            onFrame: async () => {
+                await faceMesh.send({image: document.getElementById('input_video')});
+            }, 
+            width: 640, 
+            height: 480
+        });
+        camera.start();
+    </script>
+</body>
+</html>

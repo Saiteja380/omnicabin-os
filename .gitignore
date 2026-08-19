@@ -1,0 +1,20 @@
+# Environments & Secrets
+.env
+__pycache__/
+*.pyc
+venv/
+env/
+.conda/
+
+# Database Files
+backend/database/*.db
+backend/database/*.sqlite3
+
+# AI Models (Quantized weights are too large for Git)
+backend/models/*.gguf
+backend/models/*.bin
+
+# Frontend Builds
+frontend/infotainment/node_modules/
+frontend/infotainment/build/
+.DS_Store
